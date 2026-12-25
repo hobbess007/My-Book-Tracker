@@ -38,9 +38,19 @@ export async function byIsbn(isbn, signal) {
   };
 }
 
+const series = d => ({ series: d?.series_name?.[0] || '', num: d?.series_position?.[0] || '' });
+// { series, num }, or null when Open Library lists no series for the book.
+export async function seriesOf(b) {
+  const find = b.isbn ? 'isbn=' + b.isbn : `title=${encodeURIComponent(b.title)}&author=${encodeURIComponent((b.author || '').split(',')[0])}`;
+  if (!b.isbn && !b.author) return null;
+  const s = series((await ask(`${OL}/search.json?limit=1&fields=series_name,series_position&${find}`)).docs[0]);
+  return s.series ? s : null;
+}
+
 export async function byTitle(q, signal) {
-  const u = `${OL}/search.json?limit=12&fields=title,author_name,cover_i,first_publish_year&q=${encodeURIComponent(q)}`;
+  const u = `${OL}/search.json?limit=12&fields=title,author_name,cover_i,first_publish_year,series_name,series_position&q=${encodeURIComponent(q)}`;
   return (await ask(u, signal)).docs.map(d => ({
+    ...series(d),
     title: d.title, author: (d.author_name || []).slice(0, 2).join(', '), year: String(d.first_publish_year || ''),
     cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : '',
   }));
