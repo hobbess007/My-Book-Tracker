@@ -41,6 +41,10 @@ const datalist = (id, items) => `<datalist id="${id}">${[...new Set(items.filter
 const places = () => store.all().filter(b => b.list === 'own').map(b => b.place);
 const people = () => store.all().flatMap(b => [b.loan?.to, b.from?.who]);
 
+const monthYear = (m, y) => `<div class="two"><label class="f">Month<select id="d-m"><option value="">Not sure</option>${MONTHS.map((t, i) => { const v = String(i + 1).padStart(2, '0'); return `<option value="${v}" ${v === m ? 'selected' : ''}>${t}</option>`; }).join('')}</select></label><label class="f">Year<select id="d-y"><option value="">Not sure</option>${Array.from({ length: 70 }, (_, i) => String(new Date().getFullYear() - i)).map(v => `<option ${v === y ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>`;
+const when = () => (val('d-y') && val('d-m') ? `${val('d-y')}-${val('d-m')}` : val('d-y'));
+const extras = b => [b.special && 'Special edition', b.signed && 'Signed'].filter(Boolean);
+
 let toastTimer;
 function toast(text, undo) {
   toastEl.innerHTML = `<span>${esc(text)}</span>${undo ? '<button>Undo</button>' : ''}`;
@@ -53,7 +57,7 @@ function keep(b) {
 }
 
 // ---------- pages ----------
-let route = { page: 'library' }, q = '', filter = 'all', pick = null;
+let route = { page: 'library' }, q = '', filter = 'all', only = '', pick = null;
 const TABS = [['library', 'Library'], ['loans', 'Loans'], ['wishlist', 'Wishlist'], ['next', 'Next read']];
 
 function readRoute() {
@@ -62,6 +66,8 @@ function readRoute() {
 }
 let under = 'library';
 function render(top) {
+  // Turning the phone redraws the page, so keep what was typed for the new book.
+  if (add.found && main.querySelector('[data-a=addit]')) grab();
   if (route.page !== 'add') { scan.stop(); add.live = false; }
   if (route.page !== 'book') under = route.page;
   const split = wide.matches && route.page === 'book';
@@ -89,7 +95,8 @@ const PAGES = {
       + `<input id="q" type="search" placeholder="Search ${own.length} book${own.length === 1 ? '' : 's'}" aria-label="Search the library" value="${esc(q)}">`
       + seg('filter', [['all', 'All'], ['home', 'At home'], ['out', 'Loaned'], ['digital', 'Digital']], filter)
       + `<div class="sort"><select id="sort" aria-label="Sort by">${[['title', 'By title'], ['author', 'By author'], ['added', 'Newest first'], ['read', 'Last read first']].map(([v, t]) => `<option value="${v}" ${v === sort ? 'selected' : ''}>${t}</option>`).join('')}</select>`
-      + (rooms.length ? `<select id="room" aria-label="Shelf"><option value="">Every shelf</option>${options(rooms, room)}</select>` : '') + '</div><div id="grid"></div>';
+      + (rooms.length ? `<select id="room" aria-label="Shelf"><option value="">Every shelf</option>${options(rooms, room)}</select>` : '')
+      + `<select id="only" aria-label="Show only">${[['', 'Read or not'], ['unread', 'Not read'], ['read', 'Read'], ['special', 'Special editions'], ['signed', 'Signed']].map(([v, t]) => `<option value="${v}" ${v === only ? 'selected' : ''}>${t}</option>`).join('')}</select></div><div id="grid"></div>`;
   },
   loans() {
     const out = store.all().filter(b => b.loan), inn = store.all().filter(b => b.list === 'borrowed'), back = store.all().filter(b => b.list === 'returned');
@@ -130,9 +137,9 @@ function grid() {
   const words = store.fold(q).split(/\s+/).filter(Boolean), room = $('#room')?.value || '', sort = store.pref('sort') || 'title';
   const t = b => store.fold(b.title).replace(/^(the|a|an) /, ''), ln = b => store.fold((b.author || '').split(',')[0]).split(' ').pop();
   const by = { title: (a, b) => t(a).localeCompare(t(b)), author: (a, b) => ln(a).localeCompare(ln(b)) || t(a).localeCompare(t(b)), added: (a, b) => b.added - a.added, read: (a, b) => (lastRead(b) || '').localeCompare(lastRead(a) || '') || t(a).localeCompare(t(b)) }[sort];
-  const list = store.all().filter(b => b.list === 'own' && (!room || b.place === room)
+  const list = store.all().filter(b => b.list === 'own' && (!room || b.place === room) && (!only || (only === 'unread' ? !b.reads?.length : only === 'read' ? b.reads?.length : b[only]))
     && (filter === 'all' || (filter === 'out' ? b.loan : filter === 'digital' ? b.kind === 'digital' : b.kind === 'physical' && !b.loan))
-    && words.every(w => store.fold([b.title, b.author, b.isbn, b.loan?.to, b.note].join(' ')).includes(w))).sort(by);
+    && words.every(w => store.fold([b.title, b.author, b.isbn, b.loan?.to, b.note, ...extras(b)].join(' ')).includes(w))).sort(by);
   box.innerHTML = list.length ? list.map(tile).join('') : `<p class="soft none">${q ? `No books match “${esc(q)}”.` : 'No books here.'}</p>`;
 }
 
@@ -152,7 +159,7 @@ function bookPage(id, panel) {
   const reads = (b.reads || []).map((d, i) => [d, i]).sort((x, y) => y[0].localeCompare(x[0]));
   const slip = (title, rows, btn) => `<section class="slip"><h2>${title}</h2><dl>${rows.filter(r => r[1]).map(([k, v, w]) => `<div><dt>${k}</dt><dd class="${w ? 'warn' : ''}">${esc(v)}</dd></div>`).join('')}</dl></section>${btn}`;
   return `<header><a class="quiet" href="#${under}">${panel ? 'Close' : '‹ ' + (TABS.find(t => t[0] === under)?.[1] || 'Library')}</a><button class="quiet" data-a="edit">Edit</button></header>
-  <div class="top">${cover(b, 'big')}<div><h1>${esc(b.title)}</h1><p>${esc(b.author)}</p><p class="soft">${[b.fmt, b.kind === 'physical' && b.list === 'own' ? b.place : '', b.year && `Published ${b.year}`].filter(Boolean).map(esc).join('<br>')}</p></div></div>`
+  <div class="top">${cover(b, 'big')}<div><h1>${esc(b.title)}</h1><p>${esc(b.author)}</p><p class="soft">${[b.fmt, ...extras(b), b.kind === 'physical' && b.list === 'own' ? b.place : '', b.year && `Published ${b.year}`].filter(Boolean).map(esc).join('<br>')}</p></div></div>`
   + (b.list === 'wish' ? '<p class="tag">On your wishlist</p><button class="btn" data-a="bought">I have it now</button>' : '')
   + (b.list === 'returned' ? `<p class="tag">Given back to ${esc(b.from.who)}</p>` : '')
   + (b.list === 'borrowed' ? slip('Borrowed', [['From', b.from.who], ['Since', show(b.from.since)], ['Return by', b.from.due && show(b.from.due), late(b.from.due)]], '<button class="btn" data-a="gaveback">I gave it back</button>') : '')
@@ -170,7 +177,7 @@ function bookPage(id, panel) {
 // ---------- adding ----------
 const add = { mode: 'scan', found: null, results: null, msg: '', busy: false, live: false, q: '' };
 let asking = null;
-const dupText = b => ({ own: `You already own this${b.kind === 'digital' ? ` on ${b.fmt}` : `: ${[b.fmt, b.loan ? `loaned to ${b.loan.to}` : b.place].filter(Boolean).join(', ')}`}.`, wish: 'This is on your wishlist.', borrowed: `You’re borrowing this from ${b.from?.who}.` })[b.list];
+const dupText = b => ({ own: `You already own this${b.kind === 'digital' ? ` on ${b.fmt}` : `: ${[b.fmt, ...extras(b).map(x => x.toLowerCase()), b.loan ? `loaned to ${b.loan.to}` : b.place].filter(Boolean).join(', ')}`}.`, wish: 'This is on your wishlist.', borrowed: `You’re borrowing this from ${b.from?.who}.` })[b.list];
 
 function addPage() {
   const f = add.found, d = f && store.matches(f), owned = d?.some(b => b.list === 'own');
@@ -180,8 +187,11 @@ function addPage() {
     body = `<div class="found">${cover(f)}<div><h2>${esc(f.title)}</h2><p>${esc(f.author)}</p>${d.map(b => `<p class="warn">${esc(dupText(b))}</p>`).join('') || '<p class="good">You don’t have this one.</p>'}</div></div>`
       + seg('list', [['own', 'I own it'], ['wish', 'Wishlist'], ['borrowed', 'Borrowed']], L)
       + (L === 'wish' ? '' : seg('kind', [['physical', 'Physical'], ['digital', 'Digital']], K)
-        + `<div class="two"><label class="f">Format<select id="fmt">${options(FORMATS[K], f.fmt)}</select></label>`
-        + (L === 'borrowed' ? `<label class="f">From<input id="who" list="people" value="${esc(f.who)}" autocomplete="off"></label>` : K === 'physical' ? `<label class="f">Room or shelf<input id="place" list="rooms" value="${esc(f.place)}" autocomplete="off"></label>` : '') + '</div>'
+        + seg('fmt', FORMATS[K].map(x => [x, x]), f.fmt)
+        + (L === 'own' && K === 'physical' ? `<div class="seg" role="group" aria-label="Edition">${[['special', 'Special edition'], ['signed', 'Signed']].map(([k, t]) => `<button data-a="flag" data-v="${k}" aria-pressed="${!!f[k]}">${f[k] ? '✓ ' : ''}${t}</button>`).join('')}</div>` : '')
+        + '<p class="ask">Have you read it?</p>' + seg('isread', [['no', 'Not yet'], ['yes', 'Yes']], f.read)
+        + (f.read === 'yes' ? '<p class="soft">When did you last read it? A guess is fine.</p>' + monthYear(f.m, f.y) : '')
+        + (L === 'borrowed' ? `<label class="f">From<input id="who" list="people" value="${esc(f.who)}" autocomplete="off"></label>` : K === 'physical' ? `<label class="f">Room or shelf<input id="place" list="rooms" value="${esc(f.place)}" autocomplete="off"></label>` : '')
         + (L === 'borrowed' ? `<label class="f">Return by (optional)<input id="due" type="date" value="${esc(f.due)}"></label>` : ''))
       + datalist('rooms', places()) + datalist('people', people())
       + `<button class="btn" data-a="addit">${L === 'wish' ? 'Add to wishlist' : L === 'borrowed' ? 'Add borrowed book' : owned ? 'Add this copy too' : 'Add to library'}</button><button class="btn line-btn" data-a="skip">${add.mode === 'scan' || add.back ? 'Skip and keep scanning' : 'Go back'}</button>`;
@@ -221,7 +231,7 @@ async function camera() {
 }
 const setup = b => {
   const kind = store.pref('kind') || 'physical';
-  return { ...b, list: 'own', kind, fmt: store.pref('fmt-' + kind) || FORMATS[kind][0], place: store.pref('place') || '', who: '', due: '' };
+  return { ...b, list: 'own', kind, fmt: store.pref('fmt-' + kind) || FORMATS[kind][0], place: store.pref('place') || '', who: '', due: '', special: false, signed: false, read: 'no', m: '', y: '' };
 };
 async function finding(work, miss) {
   asking?.abort(); const me = asking = new AbortController();
@@ -259,6 +269,9 @@ const ACT = {
   // Remembers the camera that was switched to, for next time.
   lens() { const { id, cams } = add.cams; store.pref('camera', cams[(cams.indexOf(id) + 1) % cams.length]); render(); },
   list(v) { grab(); add.found.list = v; render(); },
+  fmt(v) { grab(); add.found.fmt = v; render(); },
+  flag(v) { grab(); add.found[v] = !add.found[v]; render(); },
+  isread(v) { grab(); add.found.read = v; render(); },
   kind(v) { grab(); Object.assign(add.found, { kind: v, fmt: store.pref('fmt-' + v) || FORMATS[v][0] }); render(); },
   choose(v) { add.found = setup(add.results[v]); render(true); },
   skip() { add.found = null; add.msg = ''; rescan(); render(); },
@@ -267,6 +280,8 @@ const ACT = {
     const f = add.found, due = f.due;
     if (f.list === 'borrowed' && !f.who) { toast('Who did you borrow it from?'); $('#who').focus(); return; }
     const b = { title: f.title, author: f.author || '', isbn: f.isbn || '', year: f.year || '', cover: f.cover || '', list: f.list, kind: f.kind, fmt: f.fmt, place: f.list === 'own' && f.kind === 'physical' ? f.place : '' };
+    if (f.list === 'own' && f.kind === 'physical') Object.assign(b, { special: f.special, signed: f.signed });
+    if (f.list !== 'wish' && f.read === 'yes') b.reads = [f.y && f.m ? `${f.y}-${f.m}` : f.y];
     if (f.list === 'borrowed') b.from = { who: f.who, since: today(), due };
     const wished = f.list !== 'wish' && store.matches(f).find(x => x.list === 'wish');
     try { wished && f.list === 'own' ? store.save({ ...wished, ...b }) : store.create(b); } catch { toast('This could not be saved. The device may be out of space.'); return; }
@@ -285,19 +300,19 @@ const ACT = {
   bought() { const k = store.pref('kind') || 'physical'; if (change(b => ({ ...b, list: 'own', kind: k, fmt: store.pref('fmt-' + k) || FORMATS[k][0], place: '' }), 'Moved to your library')) ACT.edit(); },
   rate(v) { change(b => ({ ...b, rating: b.rating === +v ? 0 : +v })); },
   read() {
-    const now = new Date();
-    form('When did you finish it?', `<button type="button" class="btn line-btn" data-a="readtoday">Today</button><p class="soft">Or pick a month. A guess is fine.</p><div class="two"><label class="f">Month<select id="d-m"><option value="">Not sure</option>${MONTHS.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m}</option>`).join('')}</select></label><label class="f">Year<select id="d-y">${Array.from({ length: 70 }, (_, i) => `<option>${now.getFullYear() - i}</option>`).join('')}<option value="">Not sure</option></select></label></div>`, 'Save',
-      b => ({ ...b, reads: [...(b.reads || []), val('d-y') && val('d-m') ? `${val('d-y')}-${val('d-m')}` : val('d-y')] }));
+    form('When did you finish it?', `<button type="button" class="btn line-btn" data-a="readtoday">Today</button><p class="soft">Or pick a month. A guess is fine.</p>${monthYear('', String(new Date().getFullYear()))}`, 'Save',
+      b => ({ ...b, reads: [...(b.reads || []), when()] }));
   },
   readtoday() { dlg.close(); change(b => ({ ...b, reads: [...(b.reads || []), today()] }), 'Marked as read today'); },
   unread(v) { change(b => ({ ...b, reads: b.reads.filter((_, i) => i !== +v) })); },
   edit() {
     const b = store.get(route.id), fm = k => options(FORMATS[k], b.fmt);
     form('Edit book', `<label class="f">Title<input id="d-title" required value="${esc(b.title)}"></label><label class="f">Author<input id="d-author" value="${esc(b.author)}"></label><label class="f">ISBN<input id="d-isbn" value="${esc(b.isbn)}"></label>`
-      + (b.list === 'wish' ? '' : `<div class="two"><label class="f">Format<select id="d-fmt"><optgroup label="Physical">${fm('physical')}</optgroup><optgroup label="Digital">${fm('digital')}</optgroup></select></label>${b.list === 'own' ? `<label class="f">Room or shelf<input id="d-place" list="rooms" value="${esc(b.place)}" autocomplete="off"></label>${datalist('rooms', places())}` : ''}</div>`), 'Save',
+      + (b.list === 'wish' ? '' : `<div class="two"><label class="f">Format<select id="d-fmt"><optgroup label="Physical">${fm('physical')}</optgroup><optgroup label="Digital">${fm('digital')}</optgroup></select></label>${b.list === 'own' ? `<label class="f">Room or shelf<input id="d-place" list="rooms" value="${esc(b.place)}" autocomplete="off"></label>${datalist('rooms', places())}` : ''}</div>${b.list === 'own' ? `<div class="two">${[['special', 'Special edition'], ['signed', 'Signed']].map(([k, t]) => `<label class="check"><input type="checkbox" id="d-${k}" ${b[k] ? 'checked' : ''}>${t}</label>`).join('')}</div>` : ''}`), 'Save',
     x => {
       const fmt = val('d-fmt') || x.fmt, kind = FORMATS.digital.includes(fmt) ? 'digital' : 'physical';
-      return { ...x, title: val('d-title'), author: val('d-author'), isbn: look.isbn13(val('d-isbn')) || val('d-isbn'), fmt, kind: x.list === 'wish' ? x.kind : kind, place: kind === 'digital' ? '' : val('d-place'), loan: kind === 'digital' ? null : x.loan ?? null };
+      const on = k => kind === 'physical' && !!document.getElementById(k)?.checked;
+      return { ...x, special: on('d-special'), signed: on('d-signed'), title: val('d-title'), author: val('d-author'), isbn: look.isbn13(val('d-isbn')) || val('d-isbn'), fmt, kind: x.list === 'wish' ? x.kind : kind, place: kind === 'digital' ? '' : val('d-place'), loan: kind === 'digital' ? null : x.loan ?? null };
     });
   },
   delete() {
@@ -314,7 +329,7 @@ const ACT = {
   },
 };
 const val = id => (document.getElementById(id)?.value || '').trim();
-function grab() { const f = add.found; for (const k of ['fmt', 'place', 'who', 'due']) if (document.getElementById(k)) f[k] = val(k); }
+function grab() { const f = add.found; for (const [k, id] of [['place', 'place'], ['who', 'who'], ['due', 'due'], ['m', 'd-m'], ['y', 'd-y']]) if (document.getElementById(id)) f[k] = val(id); }
 function change(fn, msg) { const b = store.get(route.id), ok = b && keep(fn(b)); if (ok && msg) toast(msg); return ok; }
 let onSave = null;
 function form(title, body, ok, fn) {
@@ -342,6 +357,7 @@ document.addEventListener('submit', e => {
 document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; grid(); } });
 document.addEventListener('change', async e => {
   const t = e.target;
+  if (t.id === 'only') { only = t.value; grid(); }
   if (t.id === 'sort' || t.id === 'room') { store.pref(t.id, t.value); grid(); }
   if (t.id === 'note') { const b = store.get(t.dataset.id); if (b) keep({ ...b, note: t.value.trim() }); }
   if (t.id === 'restore' && t.files[0]) {

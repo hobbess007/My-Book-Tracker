@@ -1,4 +1,4 @@
-const PRE = 'my-book-tracker-', V = PRE + 'v2';
+const PRE = 'my-book-tracker-', V = PRE + 'v3';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'store.js', 'lookup.js', 'scan.js', 'sync.js', 'firebase-config.js', 'manifest.webmanifest',
   'vendor/zxing.js', 'vendor/zxing_reader.wasm', 'vendor/firebase.js', 'vendor/literata.woff2', 'vendor/literata-ext.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
