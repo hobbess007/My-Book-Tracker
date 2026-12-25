@@ -186,7 +186,7 @@ function addPage() {
       + datalist('rooms', places()) + datalist('people', people())
       + `<button class="btn" data-a="addit">${L === 'wish' ? 'Add to wishlist' : L === 'borrowed' ? 'Add borrowed book' : owned ? 'Add this copy too' : 'Add to library'}</button><button class="btn line-btn" data-a="skip">${add.mode === 'scan' || add.back ? 'Skip and keep scanning' : 'Go back'}</button>`;
   } else if (add.mode === 'scan') {
-    body = `<div class="cam"><video id="cam" playsinline muted></video><u></u>${add.live ? '' : '<button class="btn" data-a="camera">Turn on the camera</button>'}</div><p class="soft">${add.busy ? 'Got it. Looking up the book…' : 'Point the camera at the barcode on the back cover.'}</p>`;
+    body = `<div class="cam"><video id="cam" playsinline muted></video><u></u>${add.live ? '' : '<button class="btn" data-a="camera">Turn on the camera</button>'}</div><p class="soft">${add.busy ? 'Got it. Looking up the book…' : 'Hold the phone about 8 inches from the barcode on the back cover. If it looks blurry, tap the picture to refocus.'}</p>`;
   } else if (add.mode === 'hand') {
     body = `<form id="hand"><label class="f">Title<input id="h-title" required value="${esc(add.q)}"></label><label class="f">Author<input id="h-author"></label><label class="f">ISBN (optional)<input id="h-isbn" inputmode="numeric" value="${esc(add.isbn)}"></label><button class="btn">Continue</button></form>`;
   } else {
@@ -205,10 +205,14 @@ function addReady() {
 }
 async function camera() {
   try {
-    await scan.start($('#cam'), code => {
+    const box = $('.cam'), got = await scan.start($('#cam'), code => {
       if (!code) { add.msg = 'That looks like the store’s barcode. Try the one that starts with 978, or type the ISBN instead.'; return redraw(); }
       navigator.vibrate?.(60); add.last = code; isbnLookup(code);
-    }, add.last);
+    }, add.last, store.pref('camera'));
+    if (got && box.isConnected) {
+      add.cams = got;
+      box.insertAdjacentHTML('beforeend', `<span class="tools">${got.torch ? '<button data-a="torch" aria-pressed="false">Light</button>' : ''}${got.cams.length > 1 ? '<button data-a="lens">Switch camera</button>' : ''}</span>`);
+    }
   } catch (e) {
     add.live = false;
     add.msg = e.name === 'NotAllowedError' ? 'The camera is blocked. Allow it in the browser’s site settings, or type the ISBN instead.' : 'The camera didn’t start. You can type the ISBN instead.';
@@ -251,6 +255,9 @@ const ACT = {
   filter(v) { filter = v; render(); },
   mode(v) { add.back = false; asking?.abort(); asking = null; Object.assign(add, { mode: v, results: null, msg: '', busy: false, q: '', isbn: v === 'hand' ? add.isbn : '', live: v === 'scan' && add.live }); render(); },
   camera() { add.live = true; add.msg = ''; render(); },
+  torch() { const b = $('[data-a=torch]'), on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); scan.torch(on); },
+  // Remembers the camera that was switched to, for next time.
+  lens() { const { id, cams } = add.cams; store.pref('camera', cams[(cams.indexOf(id) + 1) % cams.length]); render(); },
   list(v) { grab(); add.found.list = v; render(); },
   kind(v) { grab(); Object.assign(add.found, { kind: v, fmt: store.pref('fmt-' + v) || FORMATS[v][0] }); render(); },
   choose(v) { add.found = setup(add.results[v]); render(true); },
@@ -317,7 +324,9 @@ function form(title, body, ok, fn) {
 }
 
 // ---------- events ----------
-document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t) ACT[t.dataset.a](t.dataset.v); });
+document.addEventListener('click', e => { const t = e.target.closest('[data-a]'); if (t) ACT[t.dataset.a](t.dataset.v);
+  else if (e.target.id === 'cam') { const r = e.target.getBoundingClientRect(); scan.focus((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }
+});
 document.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.id === 'dform') { const fn = onSave, b = store.get(route.id), next = b && fn(b); dlg.close(); if (next) keep(next); }
