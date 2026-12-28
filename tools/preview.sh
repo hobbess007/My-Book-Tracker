@@ -3,7 +3,8 @@
 set -e
 cd "$(dirname "$0")/.."
 mkdir -p "$1/vendor"
-cp app.css app.js store.js sync.js firebase-config.js "$1/"
+cp app.css app.js store.js sync.js "$1/"
+echo 'export default null;' > "$1/firebase-config.js"
 cp vendor/*.woff2 "$1/vendor/"
 cp lookup.js "$1/lookup-real.js"
 cp tools/preview/*.js "$1/"

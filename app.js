@@ -88,6 +88,14 @@ function render(top) {
 }
 
 const head = (t, extra = '') => `<header><h1>${t}</h1>${extra}</header>`;
+function syncPart() {
+  const s = sync.state;
+    const words = { connecting: 'Connecting', saving: 'Saving changes', saved: 'Everything is shared', refused: 'The shared copy refused this account. The database rules may not be published yet. Changes are safe on this device.', error: 'Can’t reach the shared copy right now. Changes are safe on this device and will be sent later.' };
+    return '<h2>Phone and tablet</h2>'
+      + (!sync.ready ? '<p>Sharing between devices isn’t set up yet, so the books are only on this device.</p>'
+        : s.user ? `<p>Signed in as <b>${esc(s.user.email || s.user.name)}</b>.</p><p class="soft">${words[s.status] || ''}</p><button class="btn line-btn" data-a="signout">Sign out on this device</button>`
+          : '<p>Sign in with the same Google account on each device and they’ll show the same books.</p><button class="btn" data-a="signin">Sign in with Google</button>');
+}
 const PAGES = {
   library() {
     const own = store.all().filter(b => b.list === 'own'), gear = '<a class="quiet" href="#settings">Settings</a>';
@@ -125,12 +133,7 @@ const PAGES = {
   },
   add: () => addPage(),
   settings() {
-    const s = sync.state;
-    const words = { connecting: 'Connecting', saving: 'Saving changes', saved: 'Everything is shared', error: 'Can’t reach the shared copy right now. Changes are safe on this device and will be sent later.' };
-    return head('Settings', '<a class="quiet" href="#library">Library</a>') + '<h2>Phone and tablet</h2>'
-      + (!sync.ready ? '<p>Sharing between devices isn’t set up yet, so the books are only on this device.</p>'
-        : s.user ? `<p>Signed in as <b>${esc(s.user.email || s.user.name)}</b>.</p><p class="soft">${words[s.status] || ''}</p><button class="btn line-btn" data-a="signout">Sign out on this device</button>`
-          : '<p>Sign in with the same Google account on each device and they’ll show the same books.</p><button class="btn" data-a="signin">Sign in with Google</button>')
+    return head('Settings', '<a class="quiet" href="#library">Library</a>') + `<section id="sync">${syncPart()}</section>`
       + '<h2>Backup</h2><p>Save a file with every book in it. Keep it somewhere safe, like Google Drive.</p><button class="btn line-btn" data-a="backup">Save a backup file</button><label class="btn line-btn">Load a backup file<input id="restore" type="file" accept=".json,application/json" hidden></label>'
       + `<h2>Series</h2><p>Look up the series for books that don’t have one yet. Keep the app open while it checks.</p><button class="btn line-btn" data-a="fill" ${filling ? 'disabled' : ''}>${filling || 'Find series for my books'}</button>`
       + '<p class="soft credit">Book details come from Open Library.</p>';
@@ -367,7 +370,7 @@ const ACT = {
   },
   fill() { if (!filling) fillSeries(); },
   cancel() { dlg.close(); },
-  async signin() { try { await sync.signIn(); } catch (e) { if (!/closed|cancelled/.test(e.code)) toast('Sign-in didn’t work. Check the connection and try again.'); } },
+  async signin() { try { await sync.signIn(); } catch (e) { if (!/closed|cancelled/.test(e.code)) toast(e.code === 'auth/popup-blocked' ? 'The browser blocked the sign-in window. Allow pop-ups for this site and try again.' : `Sign-in didn’t work. Check the connection and try again. (${e.code || e.message})`); } },
   signout() { sync.signOut(); },
   backup() {
     const a = document.createElement('a');
@@ -413,7 +416,7 @@ document.addEventListener('change', async e => {
 });
 store.onChange(() => {
   // A change from the other device must not wipe out what is being typed or scanned here.
-  if (route.page === 'add' || dlg.open || ['note'].includes(document.activeElement?.id)) return;
+  if (route.page === 'add' || route.page === 'settings' || dlg.open || ['note'].includes(document.activeElement?.id)) return;
   if (document.activeElement?.id === 'q') return grid();
   render();
 });
@@ -424,5 +427,5 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) scan.
 
 try { store.load(); } catch { toast('The saved list could not be read.'); }
 readRoute(); render();
-sync.init(() => { if (route.page === 'settings') render(); }).catch(() => {});
+sync.init(() => { const box = $('#sync'); if (box) box.innerHTML = syncPart(); }).catch(() => {});
 if ('serviceWorker' in navigator && !window.PREVIEW) navigator.serviceWorker.register('sw.js').catch(() => {});
